@@ -8,8 +8,10 @@ import {
   useState,
 } from "react";
 import {
+  kickTouchesBall,
   moleWhacked,
   movingPoints,
+  steeringAmount,
   type PlayerPose,
   type PosePoint,
 } from "./game";
@@ -17,6 +19,8 @@ import {
   ROUTINE_STAGES,
   bodyGestureGain,
   circularMotion,
+  dressingZones,
+  gardenGrowth,
   updateCarryItems,
   wipeSmudges,
   type BodyZones,
@@ -35,6 +39,7 @@ type RoutineProps = {
 };
 
 type ChildProps = Omit<RoutineProps, "activityId">;
+const EMPTY_POINTS: PosePoint[] = [];
 
 const CARRY_GAMES: Record<
   string,
@@ -665,18 +670,29 @@ function GardenRoutine({ hands, onProgress, onComplete }: ChildProps) {
   const [patches, setPatches] = useState<Smudge[]>(() =>
     GARDEN_POINTS.map((point, index) => ({ id: index, ...point, dirt: 3 })),
   );
+  const [growth, setGrowth] = useState<ReturnType<typeof gardenGrowth>>("seed");
   const previous = useRef<PosePoint[]>([]);
   const finished = useRef(false);
 
   useEffect(() => {
     if (stage === "grow") {
-      const timer = window.setTimeout(() => {
+      const started = performance.now();
+      const animation = window.setInterval(
+        () => setGrowth(gardenGrowth(performance.now() - started)),
+        100,
+      );
+      const finish = window.setTimeout(() => {
         if (!finished.current) {
           finished.current = true;
+          setGrowth("flower");
+          onProgress(100);
           onComplete();
         }
-      }, 900);
-      return () => clearTimeout(timer);
+      }, 3000);
+      return () => {
+        clearInterval(animation);
+        clearTimeout(finish);
+      };
     }
 
     let next = patches;
@@ -701,14 +717,14 @@ function GardenRoutine({ hands, onProgress, onComplete }: ChildProps) {
             dirt: nextStage === "grow" ? 0 : 3,
           })),
         );
-        if (nextStage === "grow") onProgress(100);
       }
     }
   }, [hands, onComplete, onProgress, patches, stage]);
 
-  const stageEmoji = { dig: "🪏", plant: "🌰", water: "💧", grow: "🌻" }[
-    stage
-  ];
+  const stageEmoji =
+    stage === "grow"
+      ? { seed: "🌰", sprout: "🌱", flower: "🌻" }[growth]
+      : { dig: "🪏", plant: "🌰", water: "💧" }[stage];
   return (
     <section className="routine-board garden-routine">
       <p className="scene-instruction">
@@ -718,7 +734,11 @@ function GardenRoutine({ hands, onProgress, onComplete }: ChildProps) {
             ? "Move the seeds into every prepared hole."
             : stage === "water"
               ? "Move the watering can over every seed."
-              : "Your garden is growing!"}
+              : growth === "seed"
+                ? "The watered seeds are waking up…"
+                : growth === "sprout"
+                  ? "Look—the plants are sprouting!"
+                  : "The flowers are blooming!"}
       </p>
       <ol className="stage-list" aria-label="Gardening steps">
         {ROUTINE_STAGES.garden.map((name) => (
@@ -730,7 +750,7 @@ function GardenRoutine({ hands, onProgress, onComplete }: ChildProps) {
       <div className="garden-ground" aria-hidden="true" />
       {patches.map((patch) => (
         <button
-          className={`garden-patch ${stage} ${patch.dirt === 0 ? "complete" : ""}`}
+          className={`garden-patch ${stage} ${stage === "grow" ? growth : ""} ${patch.dirt === 0 ? "complete" : ""}`}
           key={patch.id}
           aria-label={
             patch.dirt === 0 && stage !== "grow"
@@ -914,6 +934,301 @@ function MoleRoutine({ hands, onProgress, onComplete }: ChildProps) {
   );
 }
 
+const DRESS_ITEMS: CarryItem[] = [
+  ["hat", "🎩", 0.12, 0.25, "Hat"],
+  ["glasses", "🕶️", 0.88, 0.25, "Sunglasses"],
+  ["shirt", "👕", 0.12, 0.58, "Shirt"],
+  ["umbrella", "☂️", 0.88, 0.58, "Umbrella"],
+].map(([id, emoji, x, y, label]) => ({
+  id: String(id),
+  emoji: String(emoji),
+  x: Number(x),
+  y: Number(y),
+  homeX: Number(x),
+  homeY: Number(y),
+  target: String(id),
+  label: String(label),
+}));
+
+const POINTER_PERSON: PlayerPose = {
+  hands: [],
+  feet: [],
+  head: { x: 0.5, y: 0.3, radius: 0.12 },
+  mouth: { x: 0.5, y: 0.34, radius: 0.06 },
+  torso: { x: 0.5, y: 0.56, radius: 0.18 },
+};
+
+function DressRoutine({
+  hands,
+  players,
+  pointerMode,
+  onProgress,
+  onComplete,
+}: ChildProps) {
+  const people = useMemo(
+    () => (!pointerMode && players.length ? players : [POINTER_PERSON]),
+    [players, pointerMode],
+  );
+  const zoneSets = useMemo(() => people.map(dressingZones), [people]);
+  const zones = useMemo(() => zoneSets.flat(), [zoneSets]);
+  const [items, setItems] = useState(() =>
+    DRESS_ITEMS.map((item) => ({ ...item })),
+  );
+  const itemsRef = useRef(items);
+  const placedRef = useRef(new Map<string, number>());
+  const [placed, setPlaced] = useState<Array<[string, number]>>([]);
+  const [selected, setSelected] = useState<string>();
+  const [message, setMessage] = useState(
+    "Carry each item onto the matching place on the body.",
+  );
+  const finished = useRef(false);
+
+  function recordPlaced(id: string, playerIndex: number) {
+    if (placedRef.current.has(id)) return;
+    placedRef.current.set(id, playerIndex);
+    setPlaced([...placedRef.current]);
+    const count = placedRef.current.size;
+    onProgress(count);
+    setMessage(`${count} of 4 items are in the right place.`);
+    if (count === 4 && !finished.current) {
+      finished.current = true;
+      onComplete();
+    }
+  }
+
+  useEffect(() => {
+    const before = itemsRef.current;
+    const result = updateCarryItems(before, zones, hands);
+    itemsRef.current = result.items;
+    setItems(result.items);
+    result.completed.forEach((id) => {
+      const heldBy = before.find((item) => item.id === id)?.heldBy ?? 0;
+      recordPlaced(id, Math.min(people.length - 1, Math.floor(heldBy / 2)));
+    });
+    if (result.rejected.length) {
+      setMessage("Try the highlighted place that matches this item.");
+    }
+  }, [hands, people.length, zones]);
+
+  function chooseZone(zone: CarryZone, playerIndex: number) {
+    if (!selected) return;
+    const item = itemsRef.current.find(({ id }) => id === selected);
+    if (!item) return;
+    if (item.target === zone.id) {
+      const next = itemsRef.current.filter(({ id }) => id !== selected);
+      itemsRef.current = next;
+      setItems(next);
+      recordPlaced(selected, playerIndex);
+    } else {
+      setMessage("That item belongs on a different part of the body.");
+    }
+    setSelected(undefined);
+  }
+
+  return (
+    <section className="routine-board dress-board">
+      <p className="scene-instruction">{message}</p>
+      {pointerMode && <div className="dress-silhouette" aria-hidden="true" />}
+      {zoneSets.map((personZones, playerIndex) =>
+        personZones.map((zone) => (
+          <button
+            className="dress-zone"
+            key={`${playerIndex}-${zone.id}`}
+            aria-label={`Put selected ${zone.label} on player ${playerIndex + 1}`}
+            onClick={() => chooseZone(zone, playerIndex)}
+            style={{ left: `${zone.x * 100}%`, top: `${zone.y * 100}%` }}
+          >
+            <span aria-hidden="true">{zone.emoji}</span>
+            <small>{zone.label}</small>
+          </button>
+        )),
+      )}
+      {items.map((item) => (
+        <button
+          className={`carry-item dress-item ${selected === item.id || item.heldBy !== undefined ? "held" : ""}`}
+          key={item.id}
+          aria-label={`Pick up ${item.label}`}
+          onClick={() => setSelected(item.id)}
+          style={{ left: `${item.x * 100}%`, top: `${item.y * 100}%` }}
+        >
+          <span aria-hidden="true">{item.emoji}</span>
+        </button>
+      ))}
+      {placed.map(([id, playerIndex]) => {
+        const item = DRESS_ITEMS.find((choice) => choice.id === id);
+        const zone = zoneSets[playerIndex]?.find((choice) => choice.id === id);
+        return item && zone ? (
+          <span
+            className={`worn-item ${id}`}
+            key={id}
+            aria-label={`${item.label} placed`}
+            style={{ left: `${zone.x * 100}%`, top: `${zone.y * 100}%` }}
+          >
+            {item.emoji}
+          </span>
+        ) : null;
+      })}
+    </section>
+  );
+}
+
+function FootballRoutine({
+  hands,
+  players,
+  pointerMode,
+  onProgress,
+  onComplete,
+}: ChildProps) {
+  const [ballX, setBallX] = useState(0.5);
+  const [flying, setFlying] = useState(false);
+  const hits = useRef(0);
+  const previousFeet = useRef<PosePoint[]>([]);
+  const timer = useRef(0);
+  const finished = useRef(false);
+  const feet = pointerMode ? hands : (players[0]?.feet ?? EMPTY_POINTS);
+
+  function kick() {
+    if (flying || finished.current) return;
+    setFlying(true);
+    const next = hits.current + 1;
+    hits.current = next;
+    timer.current = window.setTimeout(() => {
+      if (next === 8) {
+        finished.current = true;
+        onProgress(8);
+        onComplete();
+      } else {
+        onProgress(next);
+        setBallX(0.32 + Math.random() * 0.36);
+        setFlying(false);
+      }
+    }, 550);
+  }
+
+  useEffect(() => {
+    if (
+      !pointerMode &&
+      kickTouchesBall(
+        { x: ballX, y: 0.8 },
+        previousFeet.current,
+        feet,
+      )
+    ) {
+      kick();
+    }
+    previousFeet.current = feet;
+  }, [ballX, feet, pointerMode]);
+
+  useEffect(() => () => clearTimeout(timer.current), []);
+
+  return (
+    <section className="routine-board football-board">
+      <p className="scene-instruction">
+        Swing one foot into the ball and score eight goals!
+      </p>
+      <div className="football-goal" aria-label="Football goal">
+        <span>GOAL</span>
+      </div>
+      <button
+        className={`football ${flying ? "flying" : ""}`}
+        aria-label="Kick football into goal"
+        disabled={flying}
+        onClick={kick}
+        style={{ left: `${flying ? 50 : ballX * 100}%` }}
+      >
+        ⚽
+      </button>
+      {!pointerMode &&
+        feet.map((foot, index) => (
+          <span
+            className="tracked-foot"
+            key={index}
+            style={{ left: `${foot.x * 100}%`, top: `${foot.y * 100}%` }}
+          >
+            🦶
+          </span>
+        ))}
+    </section>
+  );
+}
+
+function TruckRoutine({
+  hands,
+  players,
+  pointerMode,
+  onProgress,
+  onComplete,
+}: ChildProps) {
+  const [truckX, setTruckX] = useState(0.5);
+  const truckRef = useRef(0.5);
+  const [wheel, setWheel] = useState(0);
+  const [distance, setDistance] = useState(0);
+  const distanceRef = useRef(0);
+  const controlled = useRef(false);
+  const finished = useRef(false);
+  const cameraHands = players[0]?.hands ?? EMPTY_POINTS;
+
+  useEffect(() => {
+    const amount = pointerMode
+      ? hands[0]
+        ? Math.max(-1, Math.min(1, (hands[0].x - 0.5) * 2))
+        : 0
+      : steeringAmount(cameraHands);
+    controlled.current = pointerMode ? Boolean(hands[0]) : cameraHands.length >= 2;
+    setWheel(amount);
+    const next = Math.max(0.24, Math.min(0.76, truckRef.current + amount * 0.025));
+    truckRef.current = next;
+    setTruckX(next);
+  }, [cameraHands, hands, pointerMode]);
+
+  useEffect(() => {
+    const drive = window.setInterval(() => {
+      const roadCenter = 0.5 + Math.sin(distanceRef.current / 11) * 0.18;
+      if (
+        !controlled.current ||
+        Math.abs(truckRef.current - roadCenter) >= 0.19
+      ) {
+        return;
+      }
+      const next = Math.min(100, distanceRef.current + 1);
+      distanceRef.current = next;
+      setDistance(next);
+      onProgress(next);
+      if (next === 100 && !finished.current) {
+        finished.current = true;
+        onComplete();
+      }
+    }, 150);
+    return () => clearInterval(drive);
+  }, [onComplete, onProgress]);
+
+  const roadCenter = 0.5 + Math.sin(distance / 11) * 0.18;
+  return (
+    <section className="routine-board truck-board">
+      <p className="scene-instruction">
+        Tilt your two-hand steering wheel and keep the truck on the road.
+      </p>
+      <div className="truck-road" aria-label="Winding road">
+        <span style={{ left: `${roadCenter * 100}%` }} />
+      </div>
+      <span
+        className="driving-truck"
+        aria-label="Truck"
+        style={{ left: `${truckX * 100}%` }}
+      >
+        🚚
+      </span>
+      <div
+        className="steering-wheel"
+        aria-label="Steering wheel"
+        style={{ rotate: `${wheel * 38}deg` }}
+      >
+        ◉
+      </div>
+    </section>
+  );
+}
+
 export default function RoutineBoard(props: RoutineProps) {
   if (["hair", "teeth", "hands"].includes(props.activityId)) {
     return <BodyRoutine {...props} />;
@@ -932,6 +1247,15 @@ export default function RoutineBoard(props: RoutineProps) {
   }
   if (props.activityId === "moles") {
     return <MoleRoutine {...props} />;
+  }
+  if (props.activityId === "dressing") {
+    return <DressRoutine {...props} />;
+  }
+  if (props.activityId === "football") {
+    return <FootballRoutine {...props} />;
+  }
+  if (props.activityId === "truck") {
+    return <TruckRoutine {...props} />;
   }
   return null;
 }

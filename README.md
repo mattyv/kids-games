@@ -1,10 +1,12 @@
 # Kids Move & Play
 
-Twelve movement games for one or two kids. Hair washing follows hands around
+Fifteen movement games for one or two kids. Hair washing follows hands around
 the head, tooth brushing follows the mouth, tidying and laundry use real
 sorting, cooking has add/chop/stir/serve stages, gardening has
 dig/plant/water/grow stages, window dirt clears only where it is wiped, and
-Whack-a-Mole has nine timed holes.
+Whack-a-Mole has nine timed holes. Dressing places clothes on body-relative
+zones, Football tracks one player's kicks, and Truck Driving uses two-hand
+steering.
 
 Body-pose tracking runs locally in the browser on the CPU; camera video is
 never uploaded. The last successful camera or pointer choice is remembered on

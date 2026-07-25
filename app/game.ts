@@ -28,8 +28,10 @@ export type PoseLandmark = {
 
 export type PlayerPose = {
   hands: PosePoint[];
+  feet: PosePoint[];
   head: { x: number; y: number; radius: number };
   mouth: { x: number; y: number; radius: number };
+  torso: { x: number; y: number; radius: number };
 };
 
 export type Activity = {
@@ -43,6 +45,7 @@ export type Activity = {
   hue: number;
   goal: number;
   seconds: number;
+  players?: 1;
 };
 
 export const ACTIVITIES: Activity[] = [
@@ -197,6 +200,46 @@ export const ACTIVITIES: Activity[] = [
     goal: 15,
     seconds: 60,
   },
+  {
+    id: "dressing",
+    title: "Dress for the Day",
+    icon: "👕",
+    eyebrow: "Choose • carry • dress!",
+    instructions:
+      "Carry the shirt, hat, sunglasses and umbrella onto the matching body places.",
+    hint: "Put each item onto the highlighted place on your body.",
+    result: "clothes and accessories placed",
+    hue: 325,
+    goal: 4,
+    seconds: 90,
+  },
+  {
+    id: "football",
+    title: "Kick the Football",
+    icon: "⚽",
+    eyebrow: "Aim • kick • goal!",
+    instructions: "Move one foot into the ball and kick eight shots into the goal.",
+    hint: "One player: swing a foot into the ball. Click the ball in pointer mode.",
+    result: "goals scored",
+    hue: 125,
+    goal: 8,
+    seconds: 75,
+    players: 1,
+  },
+  {
+    id: "truck",
+    title: "Drive the Truck",
+    icon: "🚚",
+    eyebrow: "Hold • steer • drive!",
+    instructions:
+      "Hold an imaginary wheel with both hands and tilt it to steer the truck along the road.",
+    hint: "One player: tilt both hands like a steering wheel and follow the road.",
+    result: "road completed",
+    hue: 40,
+    goal: 100,
+    seconds: 90,
+    players: 1,
+  },
 ];
 
 export function makeBubble(
@@ -253,10 +296,21 @@ export function posePlayers(poses: PoseLandmark[][]): PlayerPose[] {
         y: landmark.y,
         confidence: confidence(landmark),
       }));
+    const feet = [pose[27], pose[28]]
+      .filter((landmark): landmark is PoseLandmark => Boolean(landmark))
+      .map((landmark) => ({
+        x: 1 - landmark.x,
+        y: landmark.y,
+        confidence: confidence(landmark),
+      }));
+    const torsoX = 1 - (leftShoulder.x + rightShoulder.x) / 2;
+    const torsoY =
+      (leftShoulder.y + rightShoulder.y) / 2 + shoulderWidth * 0.55;
 
     return [
       {
         hands,
+        feet,
         head: {
           x: 1 - nose.x,
           y: nose.y,
@@ -266,6 +320,11 @@ export function posePlayers(poses: PoseLandmark[][]): PlayerPose[] {
           x: 1 - nose.x,
           y: nose.y + shoulderWidth * 0.18,
           radius: Math.max(0.055, Math.min(0.1, shoulderWidth * 0.22)),
+        },
+        torso: {
+          x: torsoX,
+          y: torsoY,
+          radius: Math.max(0.13, Math.min(0.24, shoulderWidth * 0.6)),
         },
       },
     ];
@@ -296,6 +355,33 @@ export function moleWhacked(
     (hand) =>
       hand.confidence >= 0.55 &&
       Math.hypot(hand.x - mole.x, hand.y - mole.y) <= reach,
+  );
+}
+
+export function kickTouchesBall(
+  ball: Pick<PosePoint, "x" | "y">,
+  previousFeet: PosePoint[],
+  currentFeet: PosePoint[],
+) {
+  return currentFeet.some((foot, index) => {
+    const previous = previousFeet[index];
+    return (
+      foot.confidence >= 0.55 &&
+      Boolean(previous) &&
+      Math.hypot(foot.x - ball.x, foot.y - ball.y) <= 0.12 &&
+      Math.hypot(foot.x - previous.x, foot.y - previous.y) >= 0.018
+    );
+  });
+}
+
+export function steeringAmount(hands: PosePoint[]) {
+  const confident = hands
+    .filter(({ confidence }) => confidence >= 0.55)
+    .sort((first, second) => first.x - second.x);
+  if (confident.length < 2) return 0;
+  return Math.max(
+    -1,
+    Math.min(1, (confident[1].y - confident[0].y) / 0.2),
   );
 }
 

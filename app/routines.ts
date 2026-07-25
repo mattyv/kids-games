@@ -1,4 +1,4 @@
-import type { PosePoint } from "./game";
+import type { PlayerPose, PosePoint } from "./game";
 
 export type Circle = { x: number; y: number; radius: number };
 export type BodyZones = { heads: Circle[]; mouths: Circle[] };
@@ -32,6 +32,46 @@ export const ROUTINE_STAGES = {
   cooking: ["ingredients", "chop", "stir", "serve"],
   garden: ["dig", "plant", "water", "grow"],
 } as const;
+
+export function gardenGrowth(elapsedMs: number) {
+  return elapsedMs < 700 ? "seed" : elapsedMs < 1700 ? "sprout" : "flower";
+}
+
+export function dressingZones(player: PlayerPose): CarryZone[] {
+  const { head, torso } = player;
+  return [
+    {
+      id: "hat",
+      label: "Hat",
+      emoji: "🎩",
+      x: head.x,
+      y: Math.max(0.08, head.y - head.radius * 0.85),
+      radius: head.radius,
+    },
+    {
+      id: "glasses",
+      label: "Sunglasses",
+      emoji: "🕶️",
+      x: head.x,
+      y: head.y + head.radius * 0.2,
+      radius: head.radius * 0.8,
+    },
+    {
+      id: "shirt",
+      label: "Shirt",
+      emoji: "👕",
+      ...torso,
+    },
+    {
+      id: "umbrella",
+      label: "Umbrella",
+      emoji: "☂️",
+      x: Math.min(0.9, head.x + head.radius * 1.7),
+      y: Math.max(0.1, head.y - head.radius * 0.8),
+      radius: head.radius * 1.1,
+    },
+  ];
+}
 
 function distance(a: Pick<PosePoint, "x" | "y">, b: Pick<PosePoint, "x" | "y">) {
   return Math.hypot(a.x - b.x, a.y - b.y);
