@@ -501,7 +501,8 @@ export default function Home() {
           </div>
           <h1 id="game-title">{activity.title}</h1>
           <p className="lead">
-            One or two players: {activity.instructions}{" "}
+            {activity.players === 1 ? "One player" : "One or two players"}:{" "}
+            {activity.instructions}{" "}
             {activity.goal === 100
               ? "Complete all the steps"
               : `Finish ${activity.goal}`}{" "}

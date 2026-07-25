@@ -5,6 +5,7 @@ import {
   advanceBubble,
   bubbleExpired,
   makeBubble,
+  kickTouchesBall,
   moleWhacked,
   movingPoints,
   parsePlayMode,
@@ -12,6 +13,7 @@ import {
   posePlayers,
   poseWrists,
   popTouchedBubbles,
+  steeringAmount,
   type Bubble,
   type PosePoint,
 } from "../app/game.ts";
@@ -32,9 +34,52 @@ test("offers the original game and every routine activity", () => {
       ["windows", "Clean Windows"],
       ["schoolbag", "Pack a School Bag"],
       ["moles", "Whack-a-Mole"],
+      ["dressing", "Dress for the Day"],
+      ["football", "Kick the Football"],
+      ["truck", "Drive the Truck"],
     ],
   );
   assert.ok(ACTIVITIES.every(({ goal, seconds }) => goal > 0 && seconds >= 45));
+});
+
+test("two hands tilt a truck steering wheel", () => {
+  assert.equal(
+    steeringAmount([
+      { x: 0.35, y: 0.5, confidence: 1 },
+      { x: 0.65, y: 0.5, confidence: 1 },
+    ]),
+    0,
+  );
+  assert.ok(
+    steeringAmount([
+      { x: 0.35, y: 0.4, confidence: 1 },
+      { x: 0.65, y: 0.6, confidence: 1 },
+    ]) > 0,
+  );
+  assert.equal(
+    steeringAmount([{ x: 0.5, y: 0.5, confidence: 1 }]),
+    0,
+  );
+});
+
+test("a moving foot can kick the football into the goal", () => {
+  const ball = { x: 0.5, y: 0.8 };
+  assert.equal(
+    kickTouchesBall(
+      ball,
+      [{ x: 0.5, y: 0.86, confidence: 1 }],
+      [{ x: 0.5, y: 0.79, confidence: 1 }],
+    ),
+    true,
+  );
+  assert.equal(
+    kickTouchesBall(
+      ball,
+      [{ x: 0.5, y: 0.79, confidence: 1 }],
+      [{ x: 0.5, y: 0.79, confidence: 1 }],
+    ),
+    false,
+  );
 });
 
 test("a mole is whacked by either player's confident hand", () => {
@@ -197,4 +242,5 @@ test("locates each player's head and mouth for routine gestures", () => {
   assert.equal(player.head.y, 0.2);
   assert.ok(Math.abs(player.head.radius - 0.126) < Number.EPSILON);
   assert.ok(Math.abs(player.mouth.y - 0.254) < Number.EPSILON);
+  assert.deepEqual(player.feet, []);
 });

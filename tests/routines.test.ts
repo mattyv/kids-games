@@ -4,11 +4,39 @@ import {
   ROUTINE_STAGES,
   bodyGestureGain,
   circularMotion,
+  dressingZones,
+  gardenGrowth,
   updateCarryItems,
   wipeSmudges,
   type CarryItem,
   type CarryZone,
 } from "../app/routines.ts";
+
+test("garden success visibly grows from seed to sprout to flower", () => {
+  assert.equal(gardenGrowth(0), "seed");
+  assert.equal(gardenGrowth(699), "seed");
+  assert.equal(gardenGrowth(700), "sprout");
+  assert.equal(gardenGrowth(1700), "flower");
+});
+
+test("dressing places clothes on body-relative zones", () => {
+  const zones = dressingZones({
+    hands: [],
+    feet: [],
+    head: { x: 0.5, y: 0.25, radius: 0.12 },
+    mouth: { x: 0.5, y: 0.3, radius: 0.06 },
+    torso: { x: 0.5, y: 0.52, radius: 0.18 },
+  });
+  assert.deepEqual(
+    zones.map(({ id }) => id),
+    ["hat", "glasses", "shirt", "umbrella"],
+  );
+  assert.ok(zones[0].y < 0.25);
+  assert.deepEqual(
+    { x: zones[2].x, y: zones[2].y },
+    { x: 0.5, y: 0.52 },
+  );
+});
 
 const zones = {
   heads: [{ x: 0.5, y: 0.28, radius: 0.16 }],
