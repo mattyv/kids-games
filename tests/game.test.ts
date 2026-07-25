@@ -4,6 +4,7 @@ import {
   ACTIVITIES,
   advanceBubble,
   bubbleExpired,
+  duckHit,
   makeBubble,
   kickTouchesBall,
   moleWhacked,
@@ -13,7 +14,9 @@ import {
   posePlayers,
   poseWrists,
   popTouchedBubbles,
+  roadCenter,
   steeringAmount,
+  truckOnRoad,
   type Bubble,
   type PosePoint,
 } from "../app/game.ts";
@@ -60,6 +63,28 @@ test("two hands tilt a truck steering wheel", () => {
     steeringAmount([{ x: 0.5, y: 0.5, confidence: 1 }]),
     0,
   );
+});
+
+test("the truck road winds left and right as distance advances", () => {
+  assert.equal(roadCenter(0), 0.5);
+  assert.ok(roadCenter(8) > 0.5);
+  assert.ok(roadCenter(24) < roadCenter(8));
+  assert.ok(
+    Array.from({ length: 100 }, (_, distance) => roadCenter(distance)).every(
+      (center) => center >= 0.3 && center <= 0.7,
+    ),
+  );
+});
+
+test("the truck only advances when steered into the winding lane", () => {
+  assert.equal(truckOnRoad(roadCenter(8), 8), true);
+  assert.equal(truckOnRoad(0.5, 8), false);
+});
+
+test("the POV truck hits a duck only when it reaches the cab", () => {
+  assert.equal(duckHit(0.5, { x: 0.55, depth: 0.92 }), true);
+  assert.equal(duckHit(0.5, { x: 0.7, depth: 0.92 }), false);
+  assert.equal(duckHit(0.5, { x: 0.5, depth: 0.5 }), false);
 });
 
 test("a moving foot can kick the football into the goal", () => {
