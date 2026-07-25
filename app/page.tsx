@@ -8,7 +8,13 @@ import {
   useRef,
   useState,
 } from "react";
-import { popTouchedBubbles, type Bubble, type PosePoint } from "./game";
+import {
+  playPop,
+  poseWrists,
+  popTouchedBubbles,
+  type Bubble,
+  type PosePoint,
+} from "./game";
 
 type GameStatus = "ready" | "loading" | "playing" | "finished";
 type PlayMode = "camera" | "pointer";
@@ -40,6 +46,8 @@ function makeBubble(id: number, starting = false): Bubble {
 
 export default function Home() {
   const videoRef = useRef<HTMLVideoElement>(null);
+  const audioRef = useRef<AudioContext | null>(null);
+  const previousScoreRef = useRef(0);
   const streamRef = useRef<MediaStream | null>(null);
   const poseRef = useRef<PoseEngine | null>(null);
   const frameRef = useRef(0);
@@ -62,6 +70,11 @@ export default function Home() {
     poseRef.current = null;
     streamRef.current?.getTracks().forEach((track) => track.stop());
     streamRef.current = null;
+  }, []);
+
+  const unlockAudio = useCallback(() => {
+    audioRef.current ??= new AudioContext();
+    void audioRef.current.resume();
   }, []);
 
   const startRound = useCallback((playMode: PlayMode) => {
@@ -104,12 +117,14 @@ export default function Home() {
   }, []);
 
   const startPointerGame = useCallback(() => {
+    unlockAudio();
     stopCamera();
     setMessage("Move the mouse, use touch, or click a bubble.");
     startRound("pointer");
-  }, [startRound, stopCamera]);
+  }, [startRound, stopCamera, unlockAudio]);
 
   const startCameraGame = useCallback(async () => {
+    unlockAudio();
     if (!navigator.mediaDevices?.getUserMedia) {
       setMessage("This browser cannot access a camera. Use pointer mode.");
       return;
@@ -142,7 +157,7 @@ export default function Home() {
           delegate: "CPU",
         },
         runningMode: "VIDEO",
-        numPoses: 1,
+        numPoses: 2,
         minPoseDetectionConfidence: 0.5,
         minPosePresenceConfidence: 0.5,
         minTrackingConfidence: 0.5,
@@ -159,17 +174,9 @@ export default function Home() {
 
         if (video.readyState >= 2 && now - lastDetection >= 70) {
           lastDetection = now;
-          const pose = poseRef.current.detectForVideo(video, now).landmarks[0];
-          const points = pose
-            ? [pose[15], pose[16]].map((landmark) => ({
-                x: 1 - landmark.x,
-                y: landmark.y,
-                confidence: Math.min(
-                  landmark.visibility ?? 1,
-                  landmark.presence ?? 1,
-                ),
-              }))
-            : [];
+          const points = poseWrists(
+            poseRef.current.detectForVideo(video, now).landmarks,
+          );
           setHands(points);
           touch(points);
         }
@@ -185,7 +192,14 @@ export default function Home() {
         "Camera or pose tracking could not start. You can still play below.",
       );
     }
-  }, [startRound, stopCamera, touch]);
+  }, [startRound, stopCamera, touch, unlockAudio]);
+
+  useEffect(() => {
+    if (score > previousScoreRef.current && audioRef.current) {
+      playPop(audioRef.current);
+    }
+    previousScoreRef.current = score;
+  }, [score]);
 
   useEffect(() => {
     if (status !== "playing") return;
@@ -215,7 +229,13 @@ export default function Home() {
     };
   }, [status, stopCamera]);
 
-  useEffect(() => stopCamera, [stopCamera]);
+  useEffect(
+    () => () => {
+      stopCamera();
+      void audioRef.current?.close();
+    },
+    [stopCamera],
+  );
 
   function handlePointerMove(event: PointerEvent<HTMLElement>) {
     if (status !== "playing" || mode !== "pointer") return;
@@ -315,7 +335,8 @@ export default function Home() {
           <p className="eyebrow">Move • reach • pop!</p>
           <h1 id="game-title">Bubble Pop!</h1>
           <p className="lead">
-            Pop bubbles with your hands before the 45-second timer runs out.
+            One or two players: pop bubbles with your hands before the
+            45-second timer runs out.
           </p>
           <button
             className="primary"

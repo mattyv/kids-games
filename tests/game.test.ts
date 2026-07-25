@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  playPop,
+  poseWrists,
   popTouchedBubbles,
   type Bubble,
   type PosePoint,
@@ -28,4 +30,63 @@ test("a miss leaves every bubble alone", () => {
     popTouchedBubbles(bubbles, [{ x: 0, y: 0, confidence: 1 }]),
     { remaining: bubbles, popped: [] },
   );
+});
+
+test("plays a short descending pop tone", () => {
+  const frequencies: number[] = [];
+  const starts: number[] = [];
+  const stops: number[] = [];
+  const oscillator = {
+    type: "sine",
+    frequency: {
+      setValueAtTime(value: number) {
+        frequencies.push(value);
+      },
+      exponentialRampToValueAtTime(value: number) {
+        frequencies.push(value);
+      },
+    },
+    connect() {},
+    start(at: number) {
+      starts.push(at);
+    },
+    stop(at: number) {
+      stops.push(at);
+    },
+  };
+  const gain = {
+    gain: {
+      setValueAtTime() {},
+      exponentialRampToValueAtTime() {},
+    },
+    connect() {},
+  };
+
+  playPop({
+    currentTime: 2,
+    destination: {},
+    createOscillator: () => oscillator,
+    createGain: () => gain,
+  } as unknown as AudioContext);
+
+  assert.deepEqual(frequencies, [560, 140]);
+  assert.deepEqual(starts, [2]);
+  assert.deepEqual(stops, [2.1]);
+});
+
+test("tracks both wrists for two people", () => {
+  const person = (leftX: number, rightX: number) =>
+    Array.from({ length: 17 }, (_, index) => ({
+      x: index === 15 ? leftX : index === 16 ? rightX : 0,
+      y: 0.5,
+      visibility: 0.9,
+      presence: 0.8,
+    }));
+
+  assert.deepEqual(poseWrists([person(0.125, 0.25), person(0.5, 0.75)]), [
+    { x: 0.875, y: 0.5, confidence: 0.8 },
+    { x: 0.75, y: 0.5, confidence: 0.8 },
+    { x: 0.5, y: 0.5, confidence: 0.8 },
+    { x: 0.25, y: 0.5, confidence: 0.8 },
+  ]);
 });
