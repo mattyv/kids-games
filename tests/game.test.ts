@@ -2,13 +2,16 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   ACTIVITIES,
-  advanceTarget,
-  makeTarget,
+  advanceBubble,
+  bubbleExpired,
+  makeBubble,
+  moleWhacked,
   movingPoints,
+  parsePlayMode,
   playPop,
+  posePlayers,
   poseWrists,
   popTouchedBubbles,
-  touchTargets,
   type Bubble,
   type PosePoint,
 } from "../app/game.ts";
@@ -28,80 +31,47 @@ test("offers the original game and every routine activity", () => {
       ["garden", "Grow a Garden"],
       ["windows", "Clean Windows"],
       ["schoolbag", "Pack a School Bag"],
+      ["moles", "Whack-a-Mole"],
     ],
   );
-  assert.ok(ACTIVITIES.every(({ targetIcons }) => targetIcons.length > 0));
-  assert.ok(
-    ACTIVITIES.every(
-      ({ count, goal, hits, motion, zone }) =>
-        count > 0 && goal > 0 && hits > 0 && motion && zone.length === 4,
-    ),
+  assert.ok(ACTIVITIES.every(({ goal, seconds }) => goal > 0 && seconds >= 45));
+});
+
+test("a mole is whacked by either player's confident hand", () => {
+  const mole = { x: 0.5, y: 0.5 };
+  assert.equal(
+    moleWhacked(mole, [
+      { x: 0.1, y: 0.1, confidence: 1 },
+      { x: 0.52, y: 0.48, confidence: 0.9 },
+    ]),
+    true,
+  );
+  assert.equal(
+    moleWhacked(mole, [{ x: 0.5, y: 0.5, confidence: 0.2 }]),
+    false,
   );
 });
 
-test("places routine targets in activity-appropriate play zones", () => {
-  const hair = ACTIVITIES.find(({ id }) => id === "hair")!;
-  const bed = ACTIVITIES.find(({ id }) => id === "bed")!;
+test("only restores a valid remembered play mode", () => {
+  assert.equal(parsePlayMode("camera"), "camera");
+  assert.equal(parsePlayMode("pointer"), "pointer");
+  assert.equal(parsePlayMode("anything-else"), null);
+  assert.equal(parsePlayMode(null), null);
+});
 
-  const foam = makeTarget(hair, 1, true, () => 0.5);
-  assert.ok(Math.abs(foam.x - 0.5) < Number.EPSILON);
-  assert.deepEqual({ ...foam, x: 0.5 }, {
+test("creates and advances rising bubbles", () => {
+  const bubble = makeBubble(1, false, () => 0.5);
+  assert.ok(Math.abs(bubble.y - 1.14) < 1e-12);
+  assert.deepEqual({ ...bubble, y: 1.14 }, {
     id: 1,
     x: 0.5,
-    y: 0.275,
+    y: 1.14,
     radius: 0.0675,
     speed: 0.095,
-    hue: 205,
-    hits: 3,
-    maxHits: 3,
+    hue: 150,
   });
-  assert.deepEqual(
-    [1, 2, 3, 4].map((id) => {
-      const { x, y } = makeTarget(bed, id, true, () => 0.5);
-      return [x, y];
-    }),
-    [
-      [0.18, 0.25],
-      [0.82, 0.25],
-      [0.18, 0.78],
-      [0.82, 0.78],
-    ],
-  );
-});
-
-test("moves falling targets down and rising targets up", () => {
-  const tidy = ACTIVITIES.find(({ id }) => id === "tidy")!;
-  const bubbles = ACTIVITIES.find(({ id }) => id === "bubbles")!;
-  const falling = makeTarget(tidy, 1, false, () => 0.5);
-  const rising = makeTarget(bubbles, 1, false, () => 0.5);
-
-  assert.ok(falling.y < 0);
-  assert.ok(advanceTarget(falling, tidy).y > falling.y);
-  assert.ok(rising.y > 1);
-  assert.ok(advanceTarget(rising, bubbles).y < rising.y);
-});
-
-test("scrubbing targets take repeated confident touches", () => {
-  const target: Bubble = {
-    id: 1,
-    x: 0.5,
-    y: 0.5,
-    radius: 0.08,
-    speed: 0,
-    hue: 200,
-    hits: 3,
-    maxHits: 3,
-  };
-  const hand = { x: 0.5, y: 0.5, confidence: 1 };
-
-  assert.deepEqual(touchTargets([target], [hand]), {
-    remaining: [{ ...target, hits: 2 }],
-    completed: [],
-  });
-  assert.deepEqual(touchTargets([target], [hand, hand, hand]), {
-    remaining: [],
-    completed: [target],
-  });
+  assert.ok(advanceBubble(bubble).y < bubble.y);
+  assert.ok(bubbleExpired({ ...bubble, y: -0.08 }));
 });
 
 test("camera play only counts hands that are actively moving", () => {
@@ -199,4 +169,32 @@ test("tracks both wrists for two people", () => {
     { x: 0.5, y: 0.5, confidence: 0.8 },
     { x: 0.25, y: 0.5, confidence: 0.8 },
   ]);
+});
+
+test("locates each player's head and mouth for routine gestures", () => {
+  const person = Array.from({ length: 17 }, (_, index) => ({
+    x:
+      index === 11
+        ? 0.35
+        : index === 12
+          ? 0.65
+          : index === 15
+            ? 0.2
+            : index === 16
+              ? 0.8
+              : 0.5,
+    y: index === 0 ? 0.2 : index === 11 || index === 12 ? 0.5 : 0.4,
+    visibility: 0.9,
+    presence: 0.8,
+  }));
+
+  const [player] = posePlayers([person]);
+  assert.deepEqual(player.hands, [
+    { x: 0.8, y: 0.4, confidence: 0.8 },
+    { x: 0.19999999999999996, y: 0.4, confidence: 0.8 },
+  ]);
+  assert.ok(Math.abs(player.head.x - 0.5) < Number.EPSILON);
+  assert.equal(player.head.y, 0.2);
+  assert.ok(Math.abs(player.head.radius - 0.126) < Number.EPSILON);
+  assert.ok(Math.abs(player.mouth.y - 0.254) < Number.EPSILON);
 });
