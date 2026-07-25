@@ -10,20 +10,23 @@ import {
 } from "react";
 import {
   ACTIVITIES,
-  advanceTarget,
-  makeTarget,
+  advanceBubble,
+  bubbleExpired,
+  makeBubble,
   movingPoints,
+  parsePlayMode,
   playPop,
-  poseWrists,
-  targetExpired,
-  touchTargets,
+  popTouchedBubbles,
+  posePlayers,
   type Activity,
   type Bubble,
+  type PlayMode,
+  type PlayerPose,
   type PosePoint,
 } from "./game";
+import RoutineBoard from "./RoutineBoard";
 
 type GameStatus = "menu" | "ready" | "loading" | "playing" | "finished";
-type PlayMode = "camera" | "pointer";
 type PoseEngine = {
   close(): void;
   detectForVideo(
@@ -36,7 +39,8 @@ type PoseEngine = {
   };
 };
 
-const ROUND_SECONDS = 45;
+const BUBBLE_COUNT = 8;
+const PLAY_MODE_KEY = "kids-games-play-mode";
 
 export default function Home() {
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -47,14 +51,24 @@ export default function Home() {
   const frameRef = useRef(0);
   const trackingRef = useRef(false);
   const previousHandsRef = useRef<PosePoint[]>([]);
-  const nextId = useRef(ACTIVITIES[0].count + 1);
+  const nextId = useRef(BUBBLE_COUNT + 1);
   const [status, setStatus] = useState<GameStatus>("menu");
   const [activity, setActivity] = useState<Activity>(ACTIVITIES[0]);
   const [mode, setMode] = useState<PlayMode>("pointer");
+  const [preferredMode, setPreferredMode] = useState<PlayMode | null>(() => {
+    try {
+      return parsePlayMode(localStorage.getItem(PLAY_MODE_KEY));
+    } catch {
+      return null;
+    }
+  });
+  const [autoStartMode, setAutoStartMode] = useState<PlayMode | null>(null);
+  const [roundId, setRoundId] = useState(0);
   const [score, setScore] = useState(0);
-  const [seconds, setSeconds] = useState(ROUND_SECONDS);
+  const [seconds, setSeconds] = useState(ACTIVITIES[0].seconds);
   const [bubbles, setBubbles] = useState<Bubble[]>([]);
   const [hands, setHands] = useState<PosePoint[]>([]);
+  const [players, setPlayers] = useState<PlayerPose[]>([]);
   const [message, setMessage] = useState(
     "Your camera stays on this device. Nothing is uploaded.",
   );
@@ -75,23 +89,38 @@ export default function Home() {
     void audioRef.current.resume();
   }, []);
 
+  const rememberMode = useCallback((playMode: PlayMode) => {
+    setPreferredMode(playMode);
+    try {
+      localStorage.setItem(PLAY_MODE_KEY, playMode);
+    } catch {
+      // Storage can be unavailable in private browsing; the session still works.
+    }
+  }, []);
+
   const showMenu = useCallback(() => {
     stopCamera();
     setHands([]);
+    setPlayers([]);
     setStatus("menu");
   }, [stopCamera]);
 
   const startRound = useCallback((playMode: PlayMode) => {
-    nextId.current = activity.count + 1;
+    nextId.current = BUBBLE_COUNT + 1;
     previousHandsRef.current = [];
+    previousScoreRef.current = 0;
     setMode(playMode);
+    setRoundId((value) => value + 1);
     setScore(0);
-    setSeconds(ROUND_SECONDS);
+    setSeconds(activity.seconds);
     setHands([]);
+    setPlayers([]);
     setBubbles(
-      Array.from({ length: activity.count }, (_, index) =>
-        makeTarget(activity, index + 1, true),
-      ),
+      activity.id === "bubbles"
+        ? Array.from({ length: BUBBLE_COUNT }, (_, index) =>
+            makeBubble(index + 1, true),
+          )
+        : [],
     );
     setStatus("playing");
   }, [activity]);
@@ -99,42 +128,36 @@ export default function Home() {
   const touch = useCallback((points: PosePoint[]) => {
     if (!points.length) return;
     setBubbles((current) => {
-      const { remaining, completed } = touchTargets(current, points);
-      if (!completed.length) return remaining;
+      const { remaining, popped } = popTouchedBubbles(current, points);
+      if (!popped.length) return remaining;
 
-      setScore((value) => value + completed.length);
+      setScore((value) => value + popped.length);
       return [
         ...remaining,
-        ...completed.map(() => makeTarget(activity, nextId.current++)),
+        ...popped.map(() => makeBubble(nextId.current++)),
       ];
     });
-  }, [activity]);
+  }, []);
 
   const popBubble = useCallback((id: number) => {
     setBubbles((current) => {
       const target = current.find((bubble) => bubble.id === id);
       if (!target) return current;
-      if ((target.hits ?? 1) > 1) {
-        return current.map((bubble) =>
-          bubble.id === id
-            ? { ...bubble, hits: (bubble.hits ?? 1) - 1 }
-            : bubble,
-        );
-      }
       setScore((value) => value + 1);
       return [
         ...current.filter((bubble) => bubble.id !== id),
-        makeTarget(activity, nextId.current++),
+        makeBubble(nextId.current++),
       ];
     });
-  }, [activity]);
+  }, []);
 
   const startPointerGame = useCallback(() => {
     unlockAudio();
+    rememberMode("pointer");
     stopCamera();
     setMessage(`${activity.hint} Mouse and touch work too.`);
     startRound("pointer");
-  }, [activity.hint, startRound, stopCamera, unlockAudio]);
+  }, [activity.hint, rememberMode, startRound, stopCamera, unlockAudio]);
 
   const startCameraGame = useCallback(async () => {
     unlockAudio();
@@ -177,6 +200,7 @@ export default function Home() {
       })) as PoseEngine;
 
       setMessage(`CPU pose is on • ${activity.hint}`);
+      rememberMode("camera");
       startRound("camera");
       trackingRef.current = true;
       let lastDetection = 0;
@@ -187,13 +211,15 @@ export default function Home() {
 
         if (video.readyState >= 2 && now - lastDetection >= 70) {
           lastDetection = now;
-          const points = poseWrists(
+          const detectedPlayers = posePlayers(
             poseRef.current.detectForVideo(video, now).landmarks,
           );
+          const points = detectedPlayers.flatMap((player) => player.hands);
           const activePoints = movingPoints(previousHandsRef.current, points);
           previousHandsRef.current = points;
+          setPlayers(detectedPlayers);
           setHands(points);
-          touch(activePoints);
+          if (activity.id === "bubbles") touch(activePoints);
         }
 
         frameRef.current = requestAnimationFrame(trackPose);
@@ -207,14 +233,35 @@ export default function Home() {
         "Camera or pose tracking could not start. You can still play below.",
       );
     }
-  }, [activity.hint, startRound, stopCamera, touch, unlockAudio]);
+  }, [
+    activity.id,
+    activity.hint,
+    rememberMode,
+    startRound,
+    stopCamera,
+    touch,
+    unlockAudio,
+  ]);
 
   useEffect(() => {
-    if (score > previousScoreRef.current && audioRef.current) {
+    if (status !== "ready" || !autoStartMode) return;
+    const selectedMode = autoStartMode;
+    setAutoStartMode(null);
+    if (selectedMode === "camera") {
+      void startCameraGame();
+    } else {
+      startPointerGame();
+    }
+  }, [autoStartMode, startCameraGame, startPointerGame, status]);
+
+  useEffect(() => {
+    const soundStep =
+      activity.goal === 100 ? Math.floor(score / 10) : Math.floor(score);
+    if (soundStep > previousScoreRef.current && audioRef.current) {
       playPop(audioRef.current);
     }
-    previousScoreRef.current = score;
-  }, [score]);
+    previousScoreRef.current = soundStep;
+  }, [activity.id, score]);
 
   useEffect(() => {
     if (status === "playing" && score >= activity.goal) {
@@ -229,9 +276,9 @@ export default function Home() {
     const motion = window.setInterval(() => {
       setBubbles((current) =>
         current.map((bubble) =>
-          targetExpired(bubble, activity)
-            ? makeTarget(activity, nextId.current++)
-            : advanceTarget(bubble, activity),
+          bubbleExpired(bubble)
+            ? makeBubble(nextId.current++)
+            : advanceBubble(bubble),
         ),
       );
     }, 50);
@@ -249,7 +296,7 @@ export default function Home() {
       clearInterval(motion);
       clearInterval(timer);
     };
-  }, [activity, status, stopCamera]);
+  }, [status, stopCamera]);
 
   useEffect(
     () => () => {
@@ -270,8 +317,20 @@ export default function Home() {
       confidence: 1,
     };
     setHands([point]);
-    touch([point]);
+    setPlayers([]);
+    if (activity.id === "bubbles") touch([point]);
   }
+
+  const updateRoutineProgress = useCallback(
+    (value: number) => setScore(Math.min(activity.goal, value)),
+    [activity.goal],
+  );
+
+  const finishRoutine = useCallback(() => {
+    setScore(activity.goal);
+    setStatus("finished");
+    stopCamera();
+  }, [activity.goal, stopCamera]);
 
   const playAgain = mode === "camera" ? startCameraGame : startPointerGame;
 
@@ -279,6 +338,7 @@ export default function Home() {
     <main
       className={`game ${status === "menu" ? "menu-open" : ""}`}
       onPointerMove={handlePointerMove}
+      onPointerDown={handlePointerMove}
       style={{ "--accent": activity.hue } as CSSProperties}
     >
       <video
@@ -306,7 +366,9 @@ export default function Home() {
               <span>
                 <small>Done</small>
                 <strong data-testid="score">
-                  {Math.min(score, activity.goal)}/{activity.goal}
+                  {activity.goal === 100
+                    ? `${Math.round(score)}%`
+                    : `${Math.min(Math.round(score), activity.goal)}/${activity.goal}`}
                 </strong>
               </span>
               <span>
@@ -326,58 +388,57 @@ export default function Home() {
             />
           </div>
 
-          <section
-            className="playfield"
-            aria-label={`${activity.title} play area`}
-          >
-            <div className="scene-prop" aria-hidden="true">
-              {activity.scene}
-            </div>
-            {bubbles.map((bubble) => (
-              <button
-                className={`bubble target-${activity.motion}`}
-                data-testid="bubble"
-                key={bubble.id}
-                aria-label={`${activity.action} ${activity.target} ${bubble.id}`}
-                onPointerDown={(event) => {
-                  if (mode === "pointer" && event.pointerType !== "mouse") {
-                    popBubble(bubble.id);
+          {activity.id === "bubbles" ? (
+            <section
+              className="playfield"
+              aria-label={`${activity.title} play area`}
+            >
+              {bubbles.map((bubble) => (
+                <button
+                  className="bubble"
+                  data-testid="bubble"
+                  key={bubble.id}
+                  aria-label={`Pop bubble ${bubble.id}`}
+                  onPointerDown={(event) => {
+                    if (mode === "pointer" && event.pointerType !== "mouse") {
+                      popBubble(bubble.id);
+                    }
+                  }}
+                  onClick={(event) => {
+                    if (mode === "camera" || event.detail === 0) {
+                      popBubble(bubble.id);
+                    }
+                  }}
+                  style={
+                    {
+                      left: `${bubble.x * 100}%`,
+                      top: `${bubble.y * 100}%`,
+                      width: `${bubble.radius * 200}vmin`,
+                      height: `${bubble.radius * 200}vmin`,
+                      "--hue": bubble.hue,
+                    } as CSSProperties
                   }
-                }}
-                onClick={(event) => {
-                  if (mode === "camera" || event.detail === 0) {
-                    popBubble(bubble.id);
-                  }
-                }}
-                style={
-                  {
-                    left: `${bubble.x * 100}%`,
-                    top: `${bubble.y * 100}%`,
-                    width: `${bubble.radius * 200}vmin`,
-                    height: `${bubble.radius * 200}vmin`,
-                    "--hue": bubble.hue,
-                    "--clean": `${
-                      (1 - (bubble.hits ?? 1) / (bubble.maxHits ?? 1)) * 100
-                    }%`,
-                  } as CSSProperties
-                }
-              >
-                <span className="target-icon" aria-hidden="true">
-                  {
-                    activity.targetIcons[
-                      bubble.id % activity.targetIcons.length
-                    ]
-                  }
-                </span>
-                <span className="bubble-shine" aria-hidden="true" />
-              </button>
-            ))}
-
+                >
+                  <span className="bubble-shine" aria-hidden="true" />
+                </button>
+              ))}
+            </section>
+          ) : (
+            <RoutineBoard
+              activityId={activity.id}
+              hands={hands}
+              key={`${activity.id}-${roundId}`}
+              onComplete={finishRoutine}
+              onProgress={updateRoutineProgress}
+              players={players}
+              pointerMode={mode === "pointer"}
+            />
+          )}
+          <div className="hand-layer" aria-hidden="true">
             {hands.map((hand, index) => (
               <span
                 className="hand"
                 key={index}
-                aria-hidden="true"
                 style={{
                   left: `${hand.x * 100}%`,
                   top: `${hand.y * 100}%`,
@@ -385,7 +446,7 @@ export default function Home() {
                 }}
               />
             ))}
-          </section>
+          </div>
 
           <p className="game-hint">{message}</p>
         </>
@@ -397,6 +458,8 @@ export default function Home() {
           <h1 id="menu-title">Choose a game</h1>
           <p className="menu-lead">
             One or two players can use the camera, mouse or touchscreen.
+            {preferredMode &&
+              ` ${preferredMode === "camera" ? "Camera" : "Pointer"} mode is remembered.`}
           </p>
           <div className="activity-grid">
             {ACTIVITIES.map((choice) => (
@@ -409,6 +472,10 @@ export default function Home() {
                     "Your camera stays on this device. Nothing is uploaded.",
                   );
                   setStatus("ready");
+                  if (preferredMode) {
+                    unlockAudio();
+                    setAutoStartMode(preferredMode);
+                  }
                 }}
                 style={{ "--card-hue": choice.hue } as CSSProperties}
               >
@@ -434,8 +501,11 @@ export default function Home() {
           </div>
           <h1 id="game-title">{activity.title}</h1>
           <p className="lead">
-            One or two players: {activity.instructions} Finish {activity.goal}{" "}
-            before the 45-second timer ends.
+            One or two players: {activity.instructions}{" "}
+            {activity.goal === 100
+              ? "Complete all the steps"
+              : `Finish ${activity.goal}`}{" "}
+            before the {activity.seconds}-second timer ends.
           </p>
           <button
             className="primary"
@@ -463,7 +533,9 @@ export default function Home() {
           <p className="eyebrow">
             {score >= activity.goal ? "All done!" : "Time’s up!"}
           </p>
-          <h1 id="result-title">{score}</h1>
+          <h1 id="result-title">
+            {activity.goal === 100 ? `${Math.round(score)}%` : Math.round(score)}
+          </h1>
           <p className="result-label">{activity.result}</p>
           <p className="lead">
             {score >= activity.goal
