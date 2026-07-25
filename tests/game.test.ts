@@ -1,12 +1,33 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  ACTIVITIES,
   playPop,
   poseWrists,
   popTouchedBubbles,
   type Bubble,
   type PosePoint,
 } from "../app/game.ts";
+
+test("offers the original game and every routine activity", () => {
+  assert.deepEqual(
+    ACTIVITIES.map(({ id, title }) => [id, title]),
+    [
+      ["bubbles", "Bubble Pop"],
+      ["hair", "Wash Hair"],
+      ["teeth", "Brush Teeth"],
+      ["tidy", "Tidy Up"],
+      ["hands", "Wash Hands"],
+      ["laundry", "Sort Laundry"],
+      ["bed", "Make the Bed"],
+      ["cooking", "Cook Together"],
+      ["garden", "Grow a Garden"],
+      ["windows", "Clean Windows"],
+      ["schoolbag", "Pack a School Bag"],
+    ],
+  );
+  assert.ok(ACTIVITIES.every(({ targetIcons }) => targetIcons.length > 0));
+});
 
 const bubbles: Bubble[] = [
   { id: 1, x: 0.25, y: 0.25, radius: 0.08, speed: 0.04, hue: 190 },
