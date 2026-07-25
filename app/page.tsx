@@ -10,9 +10,13 @@ import {
 } from "react";
 import {
   ACTIVITIES,
+  advanceTarget,
+  makeTarget,
+  movingPoints,
   playPop,
   poseWrists,
-  popTouchedBubbles,
+  targetExpired,
+  touchTargets,
   type Activity,
   type Bubble,
   type PosePoint,
@@ -33,18 +37,6 @@ type PoseEngine = {
 };
 
 const ROUND_SECONDS = 45;
-const BUBBLE_COUNT = 8;
-
-function makeBubble(id: number, starting = false): Bubble {
-  return {
-    id,
-    x: 0.1 + Math.random() * 0.8,
-    y: starting ? 0.18 + Math.random() * 0.7 : 1.08 + Math.random() * 0.16,
-    radius: 0.055 + Math.random() * 0.025,
-    speed: 0.045 + Math.random() * 0.035,
-    hue: Math.round(Math.random() * 300),
-  };
-}
 
 export default function Home() {
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -54,7 +46,8 @@ export default function Home() {
   const poseRef = useRef<PoseEngine | null>(null);
   const frameRef = useRef(0);
   const trackingRef = useRef(false);
-  const nextId = useRef(BUBBLE_COUNT + 1);
+  const previousHandsRef = useRef<PosePoint[]>([]);
+  const nextId = useRef(ACTIVITIES[0].count + 1);
   const [status, setStatus] = useState<GameStatus>("menu");
   const [activity, setActivity] = useState<Activity>(ACTIVITIES[0]);
   const [mode, setMode] = useState<PlayMode>("pointer");
@@ -89,43 +82,52 @@ export default function Home() {
   }, [stopCamera]);
 
   const startRound = useCallback((playMode: PlayMode) => {
-    nextId.current = BUBBLE_COUNT + 1;
+    nextId.current = activity.count + 1;
+    previousHandsRef.current = [];
     setMode(playMode);
     setScore(0);
     setSeconds(ROUND_SECONDS);
     setHands([]);
     setBubbles(
-      Array.from({ length: BUBBLE_COUNT }, (_, index) =>
-        makeBubble(index + 1, true),
+      Array.from({ length: activity.count }, (_, index) =>
+        makeTarget(activity, index + 1, true),
       ),
     );
     setStatus("playing");
-  }, []);
+  }, [activity]);
 
   const touch = useCallback((points: PosePoint[]) => {
+    if (!points.length) return;
     setBubbles((current) => {
-      const { remaining, popped } = popTouchedBubbles(current, points);
-      if (!popped.length) return current;
+      const { remaining, completed } = touchTargets(current, points);
+      if (!completed.length) return remaining;
 
-      setScore((value) => value + popped.length);
+      setScore((value) => value + completed.length);
       return [
         ...remaining,
-        ...popped.map(() => makeBubble(nextId.current++)),
+        ...completed.map(() => makeTarget(activity, nextId.current++)),
       ];
     });
-  }, []);
+  }, [activity]);
 
   const popBubble = useCallback((id: number) => {
     setBubbles((current) => {
-      const popped = current.find((bubble) => bubble.id === id);
-      if (!popped) return current;
+      const target = current.find((bubble) => bubble.id === id);
+      if (!target) return current;
+      if ((target.hits ?? 1) > 1) {
+        return current.map((bubble) =>
+          bubble.id === id
+            ? { ...bubble, hits: (bubble.hits ?? 1) - 1 }
+            : bubble,
+        );
+      }
       setScore((value) => value + 1);
       return [
         ...current.filter((bubble) => bubble.id !== id),
-        makeBubble(nextId.current++),
+        makeTarget(activity, nextId.current++),
       ];
     });
-  }, []);
+  }, [activity]);
 
   const startPointerGame = useCallback(() => {
     unlockAudio();
@@ -188,8 +190,10 @@ export default function Home() {
           const points = poseWrists(
             poseRef.current.detectForVideo(video, now).landmarks,
           );
+          const activePoints = movingPoints(previousHandsRef.current, points);
+          previousHandsRef.current = points;
           setHands(points);
-          touch(points);
+          touch(activePoints);
         }
 
         frameRef.current = requestAnimationFrame(trackPose);
@@ -213,14 +217,21 @@ export default function Home() {
   }, [score]);
 
   useEffect(() => {
+    if (status === "playing" && score >= activity.goal) {
+      setStatus("finished");
+      stopCamera();
+    }
+  }, [activity.goal, score, status, stopCamera]);
+
+  useEffect(() => {
     if (status !== "playing") return;
 
     const motion = window.setInterval(() => {
       setBubbles((current) =>
         current.map((bubble) =>
-          bubble.y < -bubble.radius
-            ? makeBubble(nextId.current++)
-            : { ...bubble, y: bubble.y - bubble.speed * 0.05 },
+          targetExpired(bubble, activity)
+            ? makeTarget(activity, nextId.current++)
+            : advanceTarget(bubble, activity),
         ),
       );
     }, 50);
@@ -238,7 +249,7 @@ export default function Home() {
       clearInterval(motion);
       clearInterval(timer);
     };
-  }, [status, stopCamera]);
+  }, [activity, status, stopCamera]);
 
   useEffect(
     () => () => {
@@ -293,8 +304,10 @@ export default function Home() {
             </button>
             <div className="stats" aria-live="polite">
               <span>
-                <small>Score</small>
-                <strong data-testid="score">{score}</strong>
+                <small>Done</small>
+                <strong data-testid="score">
+                  {Math.min(score, activity.goal)}/{activity.goal}
+                </strong>
               </span>
               <span>
                 <small>Time</small>
@@ -302,14 +315,27 @@ export default function Home() {
               </span>
             </div>
           </header>
+          <div
+            className="task-progress"
+            aria-label={`${Math.min(score, activity.goal)} of ${activity.goal} complete`}
+          >
+            <span
+              style={{
+                width: `${Math.min(100, (score / activity.goal) * 100)}%`,
+              }}
+            />
+          </div>
 
           <section
             className="playfield"
             aria-label={`${activity.title} play area`}
           >
+            <div className="scene-prop" aria-hidden="true">
+              {activity.scene}
+            </div>
             {bubbles.map((bubble) => (
               <button
-                className="bubble"
+                className={`bubble target-${activity.motion}`}
                 data-testid="bubble"
                 key={bubble.id}
                 aria-label={`${activity.action} ${activity.target} ${bubble.id}`}
@@ -330,6 +356,9 @@ export default function Home() {
                     width: `${bubble.radius * 200}vmin`,
                     height: `${bubble.radius * 200}vmin`,
                     "--hue": bubble.hue,
+                    "--clean": `${
+                      (1 - (bubble.hits ?? 1) / (bubble.maxHits ?? 1)) * 100
+                    }%`,
                   } as CSSProperties
                 }
               >
@@ -405,7 +434,8 @@ export default function Home() {
           </div>
           <h1 id="game-title">{activity.title}</h1>
           <p className="lead">
-            One or two players: {activity.instructions} You have 45 seconds.
+            One or two players: {activity.instructions} Finish {activity.goal}{" "}
+            before the 45-second timer ends.
           </p>
           <button
             className="primary"
@@ -430,11 +460,15 @@ export default function Home() {
 
       {status === "finished" && (
         <section className="welcome results" aria-labelledby="result-title">
-          <p className="eyebrow">Time&apos;s up!</p>
+          <p className="eyebrow">
+            {score >= activity.goal ? "All done!" : "Time’s up!"}
+          </p>
           <h1 id="result-title">{score}</h1>
           <p className="result-label">{activity.result}</p>
           <p className="lead">
-            {score >= 20 ? "Superstar teamwork!" : "Great moving—have another go!"}
+            {score >= activity.goal
+              ? "Superstar teamwork!"
+              : "Great moving—have another go!"}
           </p>
           <button className="primary" onClick={playAgain}>
             Play again

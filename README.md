@@ -2,6 +2,8 @@
 
 Eleven webcam-powered movement games for one or two kids. Body-pose tracking
 runs locally in the browser on the CPU; camera video is never uploaded.
+Each activity has its own target placement, movement, effort and completion
+goal while sharing the same simple controls.
 
 ## Play
 
