@@ -944,43 +944,158 @@ button {
 
 .truck-board {
   overflow: hidden;
-  background: linear-gradient(#76cfef 0 24%, #64a845 24%);
+  background: linear-gradient(#70cdf0 0 36%, #72a84e 36%);
 }
 
-.truck-road {
+.truck-board::before {
+  content: "";
   position: absolute;
-  top: 20%;
-  bottom: -8%;
-  left: 12%;
-  width: 76%;
+  z-index: 7;
+  inset: 0;
+  box-shadow:
+    inset 34px 0 #262934,
+    inset -34px 0 #262934,
+    inset 0 18px #262934;
+  pointer-events: none;
+}
+
+.pov-horizon {
+  position: absolute;
+  z-index: 1;
+  top: 19%;
+  right: 0;
+  left: 0;
+  height: 25%;
   background:
-    repeating-linear-gradient(180deg, transparent 0 56px, #fff9 57px 84px)
-      50% 0 / 10px 100% no-repeat,
-    linear-gradient(90deg, #6b6b70 0 48%, #77777c 48% 52%, #68686d 52%);
-  box-shadow: inset 15px 0 #fff9, inset -15px 0 #fff9, 0 0 35px #173b2277;
-  clip-path: polygon(28% 0, 72% 0, 100% 100%, 0 100%);
+    radial-gradient(ellipse at 15% 100%, #476c4b 0 30%, transparent 31%),
+    radial-gradient(ellipse at 82% 100%, #3f6547 0 34%, transparent 35%),
+    radial-gradient(ellipse at 50% 100%, #638158 0 26%, transparent 27%);
 }
 
-.truck-road > span {
+.pov-road {
   position: absolute;
-  top: 18%;
-  width: clamp(90px, 14vmin, 150px);
-  height: 18px;
-  border-radius: 999px;
-  background: #ffe36b;
-  box-shadow: 0 0 0 7px #ffe36b44;
-  transform: translateX(-50%);
-  transition: left 150ms linear;
+  z-index: 2;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
 }
 
-.driving-truck {
+.road-surface {
+  fill: #575962;
+  filter: drop-shadow(0 0 12px #26342a88);
+}
+
+.road-edge {
+  fill: none;
+  stroke: #f2f0da;
+  stroke-width: 1.2;
+  vector-effect: non-scaling-stroke;
+}
+
+.road-center-line {
+  fill: none;
+  stroke: #ffd95e;
+  stroke-dasharray: 5 8;
+  stroke-linecap: round;
+  stroke-width: 1.1;
+  vector-effect: non-scaling-stroke;
+}
+
+.roadside-scenery {
+  position: absolute;
+  z-index: 3;
+  font-size: clamp(2.2rem, 6vmin, 5rem);
+  transform: translate(-50%, -100%);
+  transform-origin: bottom center;
+  pointer-events: none;
+}
+
+.road-duck {
   position: absolute;
   z-index: 4;
-  top: 68%;
-  font-size: clamp(6rem, 15vmin, 11rem);
-  filter: drop-shadow(0 18px 12px #18252a66);
-  transform: translate(-50%, -50%);
-  transition: left 90ms linear;
+  font-size: clamp(3rem, 7vmin, 5.5rem);
+  filter: drop-shadow(0 8px 5px #24211d88);
+  transform: translate(-50%, -100%);
+  transform-origin: bottom center;
+  pointer-events: none;
+}
+
+.steering-cue {
+  position: absolute;
+  z-index: 6;
+  top: 164px;
+  left: 50%;
+  padding: 7px 15px;
+  border: 2px solid #ffd86b;
+  border-radius: 999px;
+  background: #662f32d9;
+  color: white;
+  font-size: 0.78rem;
+  text-transform: uppercase;
+  transform: translateX(-50%);
+}
+
+.steering-cue.good {
+  border-color: #9af287;
+  background: #245e3fd9;
+}
+
+.truck-dashboard {
+  position: absolute;
+  z-index: 5;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 25%;
+  border-top: 8px solid #434650;
+  background:
+    radial-gradient(circle at 23% 58%, #15171d 0 8%, #bbc8d3 8.5% 9.5%, transparent 10%),
+    radial-gradient(circle at 77% 58%, #15171d 0 8%, #bbc8d3 8.5% 9.5%, transparent 10%),
+    linear-gradient(#30333b, #171920);
+  box-shadow: 0 -15px 30px #17192077;
+}
+
+.truck-dashboard span {
+  position: absolute;
+  top: 30%;
+  left: 21%;
+  padding: 6px 11px;
+  border-radius: 8px;
+  background: #0c241c;
+  color: #8bff9f;
+  font-family: ui-monospace, monospace;
+  font-size: 0.8rem;
+}
+
+.truck-dashboard strong {
+  position: absolute;
+  top: 30%;
+  right: 21%;
+  padding: 6px 11px;
+  border-radius: 8px;
+  background: #342915;
+  color: #ffe477;
+  font-family: ui-monospace, monospace;
+  font-size: 0.8rem;
+  animation: duck-counter-pop 220ms ease-out;
+}
+
+@keyframes duck-counter-pop {
+  50% {
+    scale: 1.35;
+  }
+}
+
+.truck-dashboard i {
+  position: absolute;
+  top: 24%;
+  right: 19%;
+  width: 10px;
+  height: 38%;
+  border-radius: 999px;
+  background: #ffca52;
+  box-shadow: 0 0 12px #ffca52;
 }
 
 .steering-wheel {
@@ -1001,6 +1116,26 @@ button {
   color: #252332;
   font-size: 2rem;
   transition: rotate 100ms linear;
+}
+
+.pov-wheel {
+  z-index: 6;
+  right: auto;
+  bottom: -5%;
+  left: 50%;
+  width: clamp(150px, 25vmin, 260px);
+  height: clamp(150px, 25vmin, 260px);
+  border-color: #11131a;
+  background:
+    linear-gradient(0deg, transparent 44%, #11131a 45% 55%, transparent 56%),
+    linear-gradient(90deg, transparent 44%, #11131a 45% 55%, transparent 56%),
+    #ffffff12;
+  color: #11131a;
+  translate: -50% 0;
+}
+
+.truck-board ~ .game-hint {
+  bottom: 25%;
 }
 
 .game-hint {

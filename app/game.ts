@@ -232,8 +232,8 @@ export const ACTIVITIES: Activity[] = [
     icon: "🚚",
     eyebrow: "Hold • steer • drive!",
     instructions:
-      "Hold an imaginary wheel with both hands and tilt it to steer the truck along the road.",
-    hint: "One player: tilt both hands like a steering wheel and follow the road.",
+      "Hold an imaginary wheel with both hands, follow the winding road and hit the rubber ducks.",
+    hint: "One player: tilt both hands to steer and line up with the ducks.",
     result: "road completed",
     hue: 40,
     goal: 100,
@@ -383,6 +383,21 @@ export function steeringAmount(hands: PosePoint[]) {
     -1,
     Math.min(1, (confident[1].y - confident[0].y) / 0.2),
   );
+}
+
+export function roadCenter(distance: number) {
+  return 0.5 + Math.sin(distance / 8) * 0.18;
+}
+
+export function truckOnRoad(truckX: number, distance: number) {
+  return Math.abs(truckX - roadCenter(distance)) < 0.08;
+}
+
+export function duckHit(
+  truckX: number,
+  duck: { x: number; depth: number },
+) {
+  return duck.depth >= 0.88 && Math.abs(truckX - duck.x) < 0.11;
 }
 
 export function playPop(context: AudioContext) {

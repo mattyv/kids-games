@@ -8,10 +8,13 @@ import {
   useState,
 } from "react";
 import {
+  duckHit,
   kickTouchesBall,
   moleWhacked,
   movingPoints,
+  roadCenter,
   steeringAmount,
+  truckOnRoad,
   type PlayerPose,
   type PosePoint,
 } from "./game";
@@ -1164,6 +1167,10 @@ function TruckRoutine({
   const [wheel, setWheel] = useState(0);
   const [distance, setDistance] = useState(0);
   const distanceRef = useRef(0);
+  const [duck, setDuck] = useState({ offset: 0, depth: 0 });
+  const duckRef = useRef(duck);
+  const [ducksHit, setDucksHit] = useState(0);
+  const ducksHitRef = useRef(0);
   const controlled = useRef(false);
   const finished = useRef(false);
   const cameraHands = players[0]?.hands ?? EMPTY_POINTS;
@@ -1183,16 +1190,30 @@ function TruckRoutine({
 
   useEffect(() => {
     const drive = window.setInterval(() => {
-      const roadCenter = 0.5 + Math.sin(distanceRef.current / 11) * 0.18;
       if (
         !controlled.current ||
-        Math.abs(truckRef.current - roadCenter) >= 0.19
+        !truckOnRoad(truckRef.current, distanceRef.current)
       ) {
         return;
       }
       const next = Math.min(100, distanceRef.current + 1);
       distanceRef.current = next;
       setDistance(next);
+      let nextDuck = {
+        ...duckRef.current,
+        depth: duckRef.current.depth + 0.045,
+      };
+      const duckX =
+        roadCenter(next + (1 - nextDuck.depth) * 28) + nextDuck.offset;
+      if (nextDuck.depth >= 0.9) {
+        if (duckHit(truckRef.current, { x: duckX, depth: nextDuck.depth })) {
+          ducksHitRef.current += 1;
+          setDucksHit(ducksHitRef.current);
+        }
+        nextDuck = { offset: (Math.random() - 0.5) * 0.1, depth: 0 };
+      }
+      duckRef.current = nextDuck;
+      setDuck(nextDuck);
       onProgress(next);
       if (next === 100 && !finished.current) {
         finished.current = true;
@@ -1202,24 +1223,102 @@ function TruckRoutine({
     return () => clearInterval(drive);
   }, [onComplete, onProgress]);
 
-  const roadCenter = 0.5 + Math.sin(distance / 11) * 0.18;
+  const road = Array.from({ length: 20 }, (_, index) => {
+    const depth = index / 19;
+    const center =
+      roadCenter(distance + (1 - depth) * 28) -
+      (truckX - 0.5) * depth * 0.85;
+    const halfWidth = 0.035 + Math.pow(depth, 1.35) * 0.47;
+    return {
+      center,
+      left: center - halfWidth,
+      right: center + halfWidth,
+      y: 21 + depth * 79,
+    };
+  });
+  const points = (side: "left" | "center" | "right", reverse = false) =>
+    (reverse ? [...road].reverse() : road)
+      .map((point) => `${point[side] * 100},${point.y}`)
+      .join(" ");
+  const roadPolygon = `${points("left")} ${points("right", true)}`;
+  const direction = roadCenter(distance) - truckX;
+  const duckX =
+    roadCenter(distance + (1 - duck.depth) * 28) +
+    duck.offset -
+    (truckX - 0.5) * duck.depth * 0.85;
+  const scenery = Array.from({ length: 8 }, (_, index) => {
+    const depth = (index * 0.17 + distance * 0.025) % 1;
+    const center =
+      roadCenter(distance + (1 - depth) * 28) -
+      (truckX - 0.5) * depth * 0.85;
+    const edge = 0.05 + Math.pow(depth, 1.35) * 0.52;
+    return {
+      emoji: ["🌲", "🌳", "🏠", "🌲"][index % 4],
+      x: center + (index % 2 ? edge : -edge),
+      y: 20 + depth * 76,
+      scale: 0.35 + depth * 1.35,
+    };
+  });
+
   return (
     <section className="routine-board truck-board">
       <p className="scene-instruction">
-        Tilt your two-hand steering wheel and keep the truck on the road.
+        POV driving: follow the winding road and line up with the rubber ducks.
       </p>
-      <div className="truck-road" aria-label="Winding road">
-        <span style={{ left: `${roadCenter * 100}%` }} />
-      </div>
-      <span
-        className="driving-truck"
-        aria-label="Truck"
-        style={{ left: `${truckX * 100}%` }}
+      <div className="pov-horizon" aria-hidden="true" />
+      {scenery.map((item, index) => (
+        <span
+          className="roadside-scenery"
+          key={index}
+          style={{
+            left: `${item.x * 100}%`,
+            top: `${item.y}%`,
+            scale: `${item.scale}`,
+          }}
+        >
+          {item.emoji}
+        </span>
+      ))}
+      <svg
+        className="pov-road"
+        viewBox="0 0 100 100"
+        preserveAspectRatio="none"
+        aria-label="Winding road from the truck cab"
       >
-        🚚
+        <polygon points={roadPolygon} className="road-surface" />
+        <polyline points={points("left")} className="road-edge" />
+        <polyline points={points("right")} className="road-edge" />
+        <polyline
+          points={points("center")}
+          className="road-center-line"
+          style={{ strokeDashoffset: -distance * 2 }}
+        />
+      </svg>
+      <span
+        className="road-duck"
+        aria-label="Rubber duck target"
+        style={{
+          left: `${duckX * 100}%`,
+          top: `${21 + duck.depth * 72}%`,
+          scale: `${0.25 + duck.depth * 1.35}`,
+        }}
+      >
+        🦆
       </span>
+      <div className={`steering-cue ${Math.abs(direction) < 0.08 ? "good" : ""}`}>
+        {Math.abs(direction) < 0.08
+          ? "On the road!"
+          : direction < 0
+            ? "Steer left"
+            : "Steer right"}
+      </div>
+      <div className="truck-dashboard" aria-hidden="true">
+        <span>{Math.round(distance)} km</span>
+        <strong key={ducksHit}>🦆 {ducksHit} hit</strong>
+        <i />
+      </div>
       <div
-        className="steering-wheel"
+        className="steering-wheel pov-wheel"
         aria-label="Steering wheel"
         style={{ rotate: `${wheel * 38}deg` }}
       >
