@@ -33,6 +33,8 @@ export const ROUTINE_STAGES = {
   garden: ["dig", "plant", "water", "grow"],
 } as const;
 
+export const GARDEN_PATCH_EFFORT = 1;
+
 export function gardenGrowth(elapsedMs: number) {
   return elapsedMs < 700 ? "seed" : elapsedMs < 1700 ? "sprout" : "flower";
 }
