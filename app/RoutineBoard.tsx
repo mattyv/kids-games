@@ -19,6 +19,7 @@ import {
   type PosePoint,
 } from "./game";
 import {
+  GARDEN_PATCH_EFFORT,
   ROUTINE_STAGES,
   bodyGestureGain,
   circularMotion,
@@ -671,7 +672,11 @@ function GardenRoutine({ hands, onProgress, onComplete }: ChildProps) {
   const [stage, setStage] =
     useState<(typeof ROUTINE_STAGES.garden)[number]>("dig");
   const [patches, setPatches] = useState<Smudge[]>(() =>
-    GARDEN_POINTS.map((point, index) => ({ id: index, ...point, dirt: 3 })),
+    GARDEN_POINTS.map((point, index) => ({
+      id: index,
+      ...point,
+      dirt: GARDEN_PATCH_EFFORT,
+    })),
   );
   const [growth, setGrowth] = useState<ReturnType<typeof gardenGrowth>>("seed");
   const previous = useRef<PosePoint[]>([]);
@@ -706,8 +711,11 @@ function GardenRoutine({ hands, onProgress, onComplete }: ChildProps) {
     previous.current = hands;
     if (next !== patches) setPatches(next);
     const stageIndex = ROUTINE_STAGES.garden.indexOf(stage);
-    const cleaned = next.reduce((sum, patch) => sum + (3 - patch.dirt), 0);
-    const stageProgress = cleaned / (next.length * 3);
+    const cleaned = next.reduce(
+      (sum, patch) => sum + (GARDEN_PATCH_EFFORT - patch.dirt),
+      0,
+    );
+    const stageProgress = cleaned / (next.length * GARDEN_PATCH_EFFORT);
     onProgress(Math.min(100, stageIndex * 33 + stageProgress * 33));
     if (next.every(({ dirt }) => dirt === 0)) {
       const nextStage = ROUTINE_STAGES.garden[stageIndex + 1];
@@ -717,7 +725,7 @@ function GardenRoutine({ hands, onProgress, onComplete }: ChildProps) {
           GARDEN_POINTS.map((point, index) => ({
             id: index,
             ...point,
-            dirt: nextStage === "grow" ? 0 : 3,
+            dirt: nextStage === "grow" ? 0 : GARDEN_PATCH_EFFORT,
           })),
         );
       }
@@ -776,7 +784,13 @@ function GardenRoutine({ hands, onProgress, onComplete }: ChildProps) {
           }}
         >
           <span aria-hidden="true">{stageEmoji}</span>
-          {stage !== "grow" && <i style={{ width: `${(3 - patch.dirt) * 33}%` }} />}
+          {stage !== "grow" && (
+            <i
+              style={{
+                width: `${((GARDEN_PATCH_EFFORT - patch.dirt) / GARDEN_PATCH_EFFORT) * 100}%`,
+              }}
+            />
+          )}
         </button>
       ))}
     </section>

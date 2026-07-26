@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  GARDEN_PATCH_EFFORT,
   ROUTINE_STAGES,
   bodyGestureGain,
   circularMotion,
@@ -11,6 +12,15 @@ import {
   type CarryItem,
   type CarryZone,
 } from "../app/routines.ts";
+
+test("one clear action tends a garden patch", () => {
+  const [patch] = wipeSmudges(
+    [{ id: 1, x: 0.5, y: 0.5, dirt: GARDEN_PATCH_EFFORT }],
+    { x: 0.4, y: 0.5, confidence: 1 },
+    { x: 0.6, y: 0.5, confidence: 1 },
+  );
+  assert.equal(patch.dirt, 0);
+});
 
 test("garden success visibly grows from seed to sprout to flower", () => {
   assert.equal(gardenGrowth(0), "seed");
